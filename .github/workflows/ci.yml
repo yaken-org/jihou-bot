@@ -52,35 +52,3 @@ jobs:
           cache-from: type=gha,scope=jihou-bot-amd64
           cache-to: type=gha,scope=jihou-bot-amd64,mode=max
 
-  deploy:
-    needs: image
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    name: Update the image tag in yaken-org/infra
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions: {}
-    env:
-      IMAGE: cr.wsnet.jp/yaken-org/jihou-bot
-      IMAGE_TAG: ${{ github.sha }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          path: app
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: yaken-org/infra
-          ref: main
-          ssh-key: ${{ secrets.INFRA_DEPLOY_KEY }}
-          path: infra
-      - working-directory: infra
-        run: |
-          head_sha=$(git -C ../app ls-remote --exit-code origin refs/heads/main | cut -f1)
-          [ "$head_sha" = "$IMAGE_TAG" ] || exit 0
-          (cd k8s/apps/jihou-bot && kustomize edit set image "$IMAGE=$IMAGE:$IMAGE_TAG")
-          git diff --quiet && exit 0
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -am "jihou-bot: ${IMAGE_TAG::7}"
-          git pull --rebase
-          git push
