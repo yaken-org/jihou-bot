@@ -10,28 +10,36 @@ concurrency:
   group: jihou-bot-ci-${{ github.ref }}
   cancel-in-progress: true
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   image:
     name: Build and publish image
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
     env:
       IMAGE: cr.wsnet.jp/yaken-org/jihou-bot
     steps:
-      - uses: actions/checkout@v4
-      - run: docker build -t "$IMAGE:$GITHUB_SHA" .
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build image
+        env:
+          IMAGE_TAG: ${{ github.sha }}
+        run: docker buildx build --load --tag "$IMAGE:$IMAGE_TAG" .
       - name: Publish image
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
+          IMAGE_TAG: ${{ github.sha }}
           REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
         run: |
           printf '%s' "$REGISTRY_PASSWORD" | docker login cr.wsnet.jp -u ci_pushonly --password-stdin
-          docker push "$IMAGE:$GITHUB_SHA"
+          docker push "$IMAGE:$IMAGE_TAG"
           head_sha=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
-          if [ "$head_sha" = "$GITHUB_SHA" ]; then
-            docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:main"
+          if [ "$head_sha" = "$IMAGE_TAG" ]; then
+            docker tag "$IMAGE:$IMAGE_TAG" "$IMAGE:main"
             docker push "$IMAGE:main"
           fi
 
@@ -40,13 +48,17 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     name: Update the image tag in yaken-org/infra
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {}
     env:
       IMAGE: cr.wsnet.jp/yaken-org/jihou-bot
+      IMAGE_TAG: ${{ github.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: app
-      - uses: actions/checkout@v4
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: yaken-org/infra
           ref: main
@@ -55,11 +67,11 @@ jobs:
       - working-directory: infra
         run: |
           head_sha=$(git -C ../app ls-remote --exit-code origin refs/heads/main | cut -f1)
-          [ "$head_sha" = "$GITHUB_SHA" ] || exit 0
-          (cd k8s/apps/jihou-bot && kustomize edit set image "$IMAGE=$IMAGE:$GITHUB_SHA")
+          [ "$head_sha" = "$IMAGE_TAG" ] || exit 0
+          (cd k8s/apps/jihou-bot && kustomize edit set image "$IMAGE=$IMAGE:$IMAGE_TAG")
           git diff --quiet && exit 0
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -am "jihou-bot: ${GITHUB_SHA::7}"
+          git commit -am "jihou-bot: ${IMAGE_TAG::7}"
           git pull --rebase
           git push
