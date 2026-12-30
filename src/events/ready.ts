@@ -1,6 +1,7 @@
 import { ActivityType, Client, ClientEvents, FetchMessagesOptions } from "discord.js";
 import registerCommands from "../register";
 import path from "path";
+import fs from "fs";
 
 const name = 'ready' as keyof ClientEvents;
 
@@ -52,11 +53,12 @@ const handler = async (client: Client<true>) => {
                 sent_message.delete();
             }
 
-            if (hour === 0) {
+            const nico_path = path.join(__dirname, '../', 'nico.mp4');
+            if (hour === 0 && fs.existsSync(nico_path)) {
                 const sent_message = await channel.send({
                     content: message,
                     files: [
-                        path.join(__dirname, '../', 'nico.mp4'),
+                        nico_path,
                     ],
                 });
                 sent_message_id = sent_message.id;
